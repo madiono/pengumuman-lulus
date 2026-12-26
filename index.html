@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pengumuman Kelulusan SMP</title>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11.14.5/dist/sweetalert2.all.min.js"></script>
+<style>
+body{font-family:'Plus Jakarta Sans',sans-serif;background:linear-gradient(170deg,#14213d 0 300px,#eef1f6 300px);min-height:100vh;color:#14213d}
+.card{background:rgba(255,255,255,.96);backdrop-filter:blur(8px);border-radius:14px;padding:20px;box-shadow:0 12px 32px #14213d26;border-top:4px solid #c8942b}
+.btn{background:#14213d;color:#fff;padding:9px 14px;border-radius:8px;font-weight:600}
+.alt{background:#e2e8f0;color:#14213d}
+.inp{width:100%;border:1px solid #cbd5e1;border-radius:8px;padding:9px 11px;background:#fff}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{border:1px solid #cbd5e1;padding:4px 7px;text-align:left}
+#skl{display:none}
+@media print{
+@page{margin:12mm}
+body{background:#fff;color:#000;min-height:0}
+body>*:not(#skl){display:none!important}
+#skl{display:block;font:11pt 'Times New Roman',serif}
+#skl th,#skl td{border-color:#000;padding:2px 6px;font-size:10.5pt}
+tr{break-inside:avoid}}
+</style>
+</head>
+<body>
+<header class="max-w-5xl mx-auto p-4 text-white flex justify-between items-center gap-3">
+  <div class="flex gap-3 items-center"><img id="logo" class="h-12 hidden" alt="Logo sekolah"><div><b id="hNama" class="text-lg"></b><div id="hTahun" class="text-sm text-amber-300"></div></div></div>
+  <button class="btn alt" onclick="bukaAdmin()"><i class="fa-solid fa-user-shield"></i> Admin</button>
+</header>
+<main class="max-w-5xl mx-auto p-4">
+  <section id="vCari" class="card max-w-md mx-auto text-center">
+    <h1 class="text-2xl font-extrabold mb-3">Pengumuman Kelulusan</h1>
+    <div id="hitung" class="mb-4"></div>
+    <form id="fCari">
+      <label for="nisn" class="block mb-1">Nomor Induk Siswa Nasional (NISN)</label>
+      <input id="nisn" class="inp text-center text-xl tracking-widest" inputmode="numeric" maxlength="10" placeholder="10 digit">
+      <label for="lahir" class="block mt-3 mb-1">Tanggal lahir</label><input id="lahir" type="date" class="inp" required>
+      <div class="flex gap-2 mt-3"><button id="bCek" class="btn flex-1">Cek Kelulusan</button><button type="reset" class="btn alt">Kosongkan</button></div>
+    </form>
+    <p id="mode" class="text-xs text-slate-500 mt-3"></p>
+  </section>
+  <section id="vHasil" class="card max-w-2xl mx-auto hidden"></section>
+  <section id="vAdmin" class="card hidden">
+    <div class="flex flex-wrap gap-2 mb-4">
+      <button class="btn" onclick="tab('data')">Data Siswa & Nilai</button><button class="btn" onclick="tab('excel')">Import/Export</button><button class="btn" onclick="tab('set')">Pengaturan</button><button class="btn alt ml-auto" onclick="keluar()">Keluar</button>
+    </div>
+    <div id="stat" class="grid grid-cols-2 md:grid-cols-4 gap-2 mb-4"></div>
+    <div id="tdata">
+      <div class="flex flex-wrap gap-2 mb-2"><input id="q" class="inp !w-56" placeholder="Cari nama/NISN" oninput="tabel()"><select id="fk" class="inp !w-40" onchange="tabel()"></select><button class="btn" onclick="edit()">Tambah siswa</button></div>
+      <div class="overflow-x-auto"><table><thead><tr><th>NISN</th><th>Nama</th><th>Kelas</th><th>Status</th><th>Rata-rata</th><th>Cetak</th><th>Aksi</th></tr></thead><tbody id="rows"></tbody></table></div>
+    </div>
+    <div id="texcel" class="hidden space-y-3">
+      <p>Kolom wajib: NISN, Nama, Kelas, Status. Kolom lain dibaca sebagai mata pelajaran. NISN yang sudah ada akan ditimpa.</p>
+      <button class="btn alt" onclick="ekspor(true)">Unduh template</button> <button class="btn" onclick="ekspor()">Export rekap</button>
+      <input type="file" accept=".xlsx,.xls,.csv" class="inp" onchange="impor(this)">
+    </div>
+    <form id="tset" class="hidden grid md:grid-cols-2 gap-3"></form>
+  </section>
+</main>
+<div id="skl"></div>
+
+<script>
+/* ===== SKEMA SUPABASE: jalankan seluruhnya di SQL Editor =====
+create table pengaturan(id int primary key check(id=1), data jsonb not null);
+create table siswa(nisn text primary key check(nisn ~ '^[0-9]{10}$'), nama text not null, kelas text not null, tgl_lahir date not null,
+  status text not null check(status in('LULUS','TIDAK LULUS','DITUNDA')), dicetak timestamptz);
+create table nilai_mapel(nisn text references siswa on delete cascade, mapel text, nilai numeric not null check(nilai between 0 and 100),
+  urut int, primary key(nisn,mapel));
+create table percobaan(nisn text, waktu timestamptz default now());
+create table admins(email text primary key);
+insert into admins values('admin@sekolah.sch.id'); -- GANTI, lalu buat user yang sama di Authentication > Users
+
+create function is_admin() returns boolean language sql security definer set search_path=public as
+$$ select exists(select 1 from admins where email=auth.jwt()->>'email') $$;
+
+alter table pengaturan enable row level security;
+alter table siswa enable row level security;
+alter table nilai_mapel enable row level security;
+alter table admins enable row level security;
+alter table percobaan enable row level security;
+create policy baca on pengaturan for select using(true);
+create policy adm on pengaturan for all using(is_admin()) with check(is_admin());
+create policy adm on siswa for all using(is_admin()) with check(is_admin());
+create policy adm on nilai_mapel for all using(is_admin()) with check(is_admin());
+
+-- Siswa membaca 1 data dengan NISN + tanggal lahir, setelah waktu rilis. Maks. 5 salah per 15 menit per NISN
+create function cek_kelulusan(p text, t date) returns jsonb language plpgsql security definer set search_path=public as $$
+declare r jsonb; a boolean := is_admin(); begin
+ if not a then
+  if not coalesce(now()>=(select (data->>'rilis')::timestamptz from pengaturan where id=1),false) then return null; end if;
+  perform pg_advisory_xact_lock(hashtext(p));
+  delete from percobaan where waktu<now()-interval '15 minutes';
+  if (select count(*) from percobaan where nisn=p)>=5 then raise exception 'BATAS'; end if;
+ end if;
+ select to_jsonb(s)||jsonb_build_object('nilai',coalesce((select jsonb_agg(jsonb_build_object('mapel',mapel,'nilai',nilai) order by urut)
+   from nilai_mapel where nisn=s.nisn),'[]'::jsonb)) into r from siswa s where s.nisn=p and s.tgl_lahir=t;
+ if r is null and not a then insert into percobaan(nisn) values(p); end if;
+ return r; end $$;
+
+create function tandai_cetak(p text, t date) returns void language sql security definer set search_path=public as
+$$ update siswa set dicetak=now() where nisn=p and tgl_lahir=t and status='LULUS'
+   and now()>=(select (data->>'rilis')::timestamptz from pengaturan where id=1) $$;
+
+-- Simpan banyak siswa dalam satu transaksi (RLS tetap berlaku)
+create function simpan_siswa(p jsonb) returns void language plpgsql as $$
+declare s jsonb; begin
+ for s in select * from jsonb_array_elements(p) loop
+  insert into siswa(nisn,nama,kelas,status,tgl_lahir) values(s->>'nisn',s->>'nama',s->>'kelas',s->>'status',(s->>'tgl_lahir')::date)
+   on conflict(nisn) do update set nama=excluded.nama,kelas=excluded.kelas,status=excluded.status,tgl_lahir=excluded.tgl_lahir;
+  delete from nilai_mapel where nisn=s->>'nisn';
+  insert into nilai_mapel select s->>'nisn',v->>'mapel',(v->>'nilai')::numeric,i
+   from jsonb_array_elements(s->'nilai') with ordinality t(v,i);
+ end loop; end $$;
+*/
+
+// 1. KONFIGURASI: isi sebelum deploy. Pakai anon key, JANGAN service_role.
+const SUPABASE_URL='https://gnxapbbthsmsqbpsddyg.supabase.co', SUPABASE_ANON_KEY='sb_publishable_gYFwku2wniNrpKIRTHHeQw_ZYJoSZyO';
+const K={cfg:'skl_cfg',set:'skl_set',data:'skl_data2',cache:'skl_cache_'}, PIN='123456';
+const ls={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},
+ set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{Swal.fire('Penyimpanan browser penuh atau diblokir','','warning')}}};
+const cfg=ls.get(K.cfg,{url:SUPABASE_URL,key:SUPABASE_ANON_KEY});
+let db=null;
+try{if(cfg.url&&cfg.key)db=supabase.createClient(cfg.url,cfg.key)}catch(e){console.error(e)}
+const online=!!(cfg.url&&cfg.key);
+
+// 2. DATA DEMO
+const MAPEL=['Pendidikan Agama','PKn','Bahasa Indonesia','Bahasa Inggris','Matematika','IPA','IPS','Seni Budaya','PJOK','Informatika','Bahasa Jawa'];
+let set={sekolah:'SMP Negeri Contoh',alamat:'Jl. Pendidikan No. 1',tahun:'2026/2027',kepala:'Nama Kepala Sekolah',nip:'-',logo:'',tempat:'Jepara',rilis:'2026-01-01T10:00:00+07:00',pesan:'Teruslah belajar dan jaga nama baik almamater.',mapel:MAPEL.join(', '),...ls.get(K.set,{})};
+const demo=()=>['LULUS','LULUS','TIDAK LULUS'].map((status,i)=>({nisn:'000000000'+(i+1),nama:['Ayu Lestari','Bima Saputra','Citra Dewi'][i],kelas:'IX-'+'AAB'[i],tgl_lahir:['2011-03-15','2011-07-02','2011-11-20'][i],status,nilai:MAPEL.map((mapel,j)=>({mapel,nilai:[88,81,58][i]+j%5}))}));
+let S=[], admin=false, aktif=null;
+
+// 4. UTILITAS
+const $=id=>document.getElementById(id);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const rata=s=>s.nilai.length?Math.round((s.nilai.reduce((a,n)=>a+ +n.nilai,0)/s.nilai.length+Number.EPSILON)*100)/100:0;
+const tgl=d=>new Date(d).toLocaleDateString('id-ID',{timeZone:'Asia/Jakarta',dateStyle:'long'});
+const warna=s=>({LULUS:'bg-emerald-600','TIDAK LULUS':'bg-rose-600'}[s]||'bg-amber-600');
+const toast=t=>Swal.fire({toast:true,position:'top-end',icon:'success',title:t,timer:2000,showConfirmButton:false});
+const gagal=e=>Swal.fire('Gagal',e.message||String(e),'error');
+const cek=r=>{if(r.error)throw r.error;return r.data};
+const tunggu=()=>Swal.fire({title:'Memuat…',allowOutsideClick:false,didOpen:()=>Swal.showLoading()});
+function konfeti(){
+ if(matchMedia('(prefers-reduced-motion:reduce)').matches)return;
+ const c=document.createElement('canvas'),x=c.getContext('2d');c.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:50';
+ c.width=innerWidth;c.height=innerHeight;document.body.append(c);
+ const p=Array.from({length:140},(_,i)=>[Math.random()*c.width,-Math.random()*c.height,2+Math.random()*4,['#c8942b','#059669','#14213d','#e11d48'][i%4]]);
+ let f=0;(function g(){x.clearRect(0,0,c.width,c.height);p.forEach(q=>{q[1]+=q[2];q[0]+=Math.sin((f+q[2]*20)/20);x.fillStyle=q[3];x.fillRect(q[0],q[1],7,10)});++f<260?requestAnimationFrame(g):c.remove()})();
+}
+
+// 5. COUNTDOWN & NAVIGASI
+const terbuka=()=>Date.now()>=new Date(set.rilis).getTime();
+const view=v=>['vCari','vHasil','vAdmin'].forEach(i=>$(i).classList.toggle('hidden',i!==v));
+function detak(){
+ const d=Math.max(0,new Date(set.rilis)-Date.now()),n=v=>String(Math.floor(v)).padStart(2,'0');
+ const kunci=!terbuka()&&!admin;
+ $('lahir').disabled=$('nisn').disabled=$('bCek').disabled=kunci;$('bCek').style.opacity=kunci?.5:1;
+ $('hitung').innerHTML=kunci?`<p>Dibuka ${tgl(set.rilis)} pukul ${new Date(set.rilis).toLocaleTimeString('id-ID',{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit'})} WIB</p><div class="grid grid-cols-4 gap-2 mt-2">${[['Hari',d/864e5],['Jam',d/36e5%24],['Menit',d/6e4%60],['Detik',d/1e3%60]].map(([l,v])=>`<div class="bg-slate-900 text-amber-300 rounded-lg py-2"><b class="text-2xl">${n(v)}</b><div class="text-xs">${l}</div></div>`).join('')}</div>`:'';
+}
+function kop(){
+ $('hNama').textContent=set.sekolah;$('hTahun').textContent='Tahun Pelajaran '+set.tahun;
+ $('logo').src=set.logo||'';$('logo').classList.toggle('hidden',!set.logo);
+ $('mode').textContent=online?'':'Mode demo. Coba NISN 0000000001, lahir 15-03-2011.';
+}
+
+// 6. MODUL SISWA
+const tabelNilai=s=>`<table><tr><th>No</th><th>Mata Pelajaran</th><th>Nilai</th></tr>${s.nilai.map((n,i)=>`<tr><td>${i+1}</td><td>${esc(n.mapel)}</td><td>${esc(n.nilai)}</td></tr>`).join('')}<tr><th colspan="2">Rata-rata</th><th>${rata(s).toFixed(2)}</th></tr></table>`;
+$('fCari').onsubmit=async e=>{
+ e.preventDefault();const p=$('nisn').value.trim(),t=$('lahir').value;
+ if(!/^\d{10}$/.test(p))return Swal.fire('NISN tidak valid','Isi tepat 10 digit angka.','warning');
+ if(!t)return Swal.fire('Isi tanggal lahir','','warning');
+ if(!terbuka()&&!admin)return;
+ tunggu();let s=null,luring=false;
+ if(online){try{if(!db)throw 0;s=cek(await db.rpc('cek_kelulusan',{p,t}));if(s)ls.set(K.cache+p,s)}catch(x){if(x?.message==='BATAS')return Swal.fire('Terlalu banyak percobaan','Coba lagi 15 menit lagi.','warning');s=ls.get(K.cache+p,null);if(s?.tgl_lahir!==t)s=null;luring=true}}
+ else s=ls.get(K.data,demo()).find(x=>x.nisn===p&&x.tgl_lahir===t);
+ if(!s)return Swal.fire(luring?'Koneksi terputus':'Data tidak ditemukan',luring?'Sambungkan internet lalu coba lagi.':'Periksa NISN dan tanggal lahir, atau hubungi sekolah.','error');
+ Swal.close();aktif=s;view('vHasil');
+ $('vHasil').innerHTML=`${luring?'<p class="text-amber-700">Menampilkan data tersimpan (offline).</p>':''}<h2 class="text-xl font-extrabold">${esc(s.nama)}</h2><p>NISN ${esc(s.nisn)}, Kelas ${esc(s.kelas)}</p><div class="${warna(s.status)} text-white text-3xl font-extrabold text-center rounded-xl p-4 my-3">${esc(s.status)}</div>${tabelNilai(s)}<p class="my-3 italic">${esc(set.pesan)}</p>${s.status==='LULUS'?'<button class="btn" onclick="cetak()"><i class="fa-solid fa-print"></i> Cetak SKL</button> ':''}<button class="btn alt" onclick="kembali()">Kembali</button>`;
+ if(s.status==='LULUS')konfeti();
+};
+function kembali(){$('fCari').reset();$('skl').innerHTML='';view(admin?'vAdmin':'vCari')}
+async function cetak(){
+ const s=aktif;
+ $('skl').innerHTML=`<div style="display:flex;align-items:center;gap:12px;border-bottom:3px double #000;padding-bottom:8px">${set.logo?`<img src="${esc(set.logo)}" style="height:75px">`:''}<div style="flex:1;text-align:center"><b style="font-size:17pt">${esc(set.sekolah)}</b><br>${esc(set.alamat)}</div></div>
+ <p style="text-align:center;margin:12px"><b><u>SURAT KETERANGAN LULUS (SEMENTARA)</u></b><br>Tahun Pelajaran ${esc(set.tahun)}</p>
+ <p>Kepala ${esc(set.sekolah)} menerangkan bahwa:<br>Nama: <b>${esc(s.nama)}</b><br>NISN: ${esc(s.nisn)}<br>Tanggal lahir: ${s.tgl_lahir?tgl(s.tgl_lahir):'-'}<br>Kelas: ${esc(s.kelas)}<br>dinyatakan <b>${esc(s.status)}</b> dengan nilai sebagai berikut.</p>${tabelNilai(s)}
+ <div style="margin:18px 0 0 60%;break-inside:avoid">${esc(set.tempat)}, ${tgl(set.rilis)}<br>Kepala Sekolah,<br><br><br><br><b><u>${esc(set.kepala)}</u></b><br>NIP. ${esc(set.nip)}</div>`;
+ if(db&&!admin)db.rpc('tandai_cetak',{p:s.nisn,t:s.tgl_lahir}).then(()=>{});
+ await Promise.all([...$('skl').querySelectorAll('img')].map(i=>i.decode().catch(()=>{})));
+ print();
+}
+
+// 7. MODUL ADMIN
+async function bukaAdmin(){
+ if(admin)return view('vAdmin');
+ const {value:v}=await Swal.fire({title:'Login Admin',html:`<input id="em" type="email" class="inp mb-2" placeholder="Email"><input id="pw" type="password" class="inp" placeholder="${online?'Password':'PIN demo: '+PIN}"><label class="block mt-2 text-sm"><input type="checkbox" onchange="pw.type=this.checked?'text':'password'"> Tampilkan password</label>`,confirmButtonText:'Masuk',showCancelButton:true,
+  preConfirm:()=>{const e=$('em').value.trim(),p=$('pw').value;return /^\S+@\S+\.\S+$/.test(e)&&p?{e,p}:Swal.showValidationMessage('Isi email yang valid dan password')}});
+ if(!v)return;
+ try{
+  if(online){if(!db)throw Error('Supabase tidak tersedia');tunggu();cek(await db.auth.signInWithPassword({email:v.e,password:v.p}));if(!cek(await db.rpc('is_admin')))throw Error('Akun ini bukan admin')}
+  else if(v.p!==PIN)throw Error('PIN salah');
+  await masuk();
+ }catch(e){gagal(e)}
+}
+async function masuk(){await muat();admin=true;Swal.close();view('vAdmin');tab('data');formSet()}
+async function muat(){
+ if(!db){S=ls.get(K.data,demo());return render()}
+ S=[];for(let a=0;;a+=500){const d=cek(await db.from('siswa').select('*,nilai_mapel(mapel,nilai,urut)').order('nisn').range(a,a+499));
+  S.push(...d.map(({nilai_mapel:n,...s})=>({...s,nilai:n.sort((x,y)=>x.urut-y.urut)})));if(d.length<500)break}
+ render();
+}
+async function keluar(){if(db)await db.auth.signOut();admin=false;S=[];view('vCari')}
+function tab(t){['data','excel','set'].forEach(i=>$('t'+i).classList.toggle('hidden',i!==t))}
+function render(){
+ const L=S.filter(s=>s.status==='LULUS').length,r=S.map(rata),p=v=>v.toFixed(2);
+ $('stat').innerHTML=[['Total siswa',S.length],['Lulus',L],['Tidak lulus',S.filter(s=>s.status==='TIDAK LULUS').length],['Kelulusan',p(S.length?L/S.length*100:0)+'%'],['Rata-rata sekolah',p(r.reduce((a,b)=>a+b,0)/(r.length||1))],['Tertinggi',p(r.length?Math.max(...r):0)],['Terendah',p(r.length?Math.min(...r):0)],['Sudah cetak',S.filter(s=>s.dicetak).length]].map(([a,b])=>`<div class="bg-slate-100 rounded-lg p-3"><div class="text-xs">${a}</div><b class="text-xl">${b}</b></div>`).join('');
+ const k=$('fk').value;
+ $('fk').innerHTML='<option value="">Semua kelas</option>'+[...new Set(S.map(s=>s.kelas))].sort().map(x=>`<option ${x===k?'selected':''}>${esc(x)}</option>`).join('');
+ tabel();
+}
+function tabel(){
+ const q=$('q').value.toLowerCase(),k=$('fk').value;
+ $('rows').innerHTML=S.filter(s=>(!k||s.kelas===k)&&(s.nama+s.nisn).toLowerCase().includes(q)).map(s=>`<tr><td>${esc(s.nisn)}</td><td>${esc(s.nama)}</td><td>${esc(s.kelas)}</td><td><span class="${warna(s.status)} text-white text-xs px-2 rounded">${esc(s.status)}</span></td><td>${rata(s).toFixed(2)}</td><td>${s.dicetak?'Sudah':'-'}</td><td class="whitespace-nowrap"><button title="Edit" class="p-2" onclick="edit('${esc(s.nisn)}')"><i class="fa-solid fa-pen"></i></button><button title="Hapus" class="p-2 text-rose-600" onclick="hapus('${esc(s.nisn)}')"><i class="fa-solid fa-trash"></i></button></td></tr>`).join('')||'<tr><td colspan="7">Belum ada data. Tambah siswa atau import Excel.</td></tr>';
+}
+async function simpan(list){
+ if(db){for(let i=0;i<list.length;i+=200)cek(await db.rpc('simpan_siswa',{p:list.slice(i,i+200)}));await muat()}
+ else{const m=new Map(S.map(s=>[s.nisn,s]));list.forEach(s=>m.set(s.nisn,{...m.get(s.nisn),...s}));S=[...m.values()];ls.set(K.data,S);render()}
+}
+const daftarMapel=()=>set.mapel.split(',').map(m=>m.trim()).filter(Boolean);
+const STATUS=['LULUS','TIDAK LULUS','DITUNDA'];
+async function edit(id){
+ const s=S.find(x=>x.nisn===id),M=[...new Set([...daftarMapel(),...(s?.nilai.map(n=>n.mapel)||[])])];
+ const {value:v}=await Swal.fire({title:s?'Edit siswa':'Tambah siswa',showCancelButton:true,confirmButtonText:'Simpan',cancelButtonText:'Batal',
+  html:`<div class="text-left text-sm space-y-2"><input id="en" class="inp" placeholder="NISN" maxlength="10" value="${esc(s?.nisn)}" ${s?'readonly':''}><input id="ea" class="inp" placeholder="Nama lengkap" value="${esc(s?.nama)}"><input id="ek" class="inp" placeholder="Kelas" value="${esc(s?.kelas)}"><label class="block">Tanggal lahir<input id="ed" type="date" class="inp" value="${esc(s?.tgl_lahir)}"></label><select id="es" class="inp">${STATUS.map(x=>`<option ${s?.status===x?'selected':''}>${x}</option>`).join('')}</select>${M.map((m,i)=>`<label class="flex items-center justify-between gap-2">${esc(m)}<input id="m${i}" type="number" min="0" max="100" step="0.01" class="inp !w-24" value="${esc(s?.nilai.find(n=>n.mapel===m)?.nilai)}"></label>`).join('')}</div>`,
+  preConfirm:()=>{const o={nisn:$('en').value.trim(),nama:$('ea').value.trim(),kelas:$('ek').value.trim(),status:$('es').value,tgl_lahir:$('ed').value,nilai:[]},err=t=>Swal.showValidationMessage(t);
+   if(!/^\d{10}$/.test(o.nisn))return err('NISN harus 10 digit');if(!o.nama||!o.kelas)return err('Nama dan kelas wajib diisi');
+   if(!o.tgl_lahir)return err('Tanggal lahir wajib diisi');
+   if(!s&&S.some(x=>x.nisn===o.nisn))return err('NISN sudah terdaftar');
+   for(let i=0;i<M.length;i++){const el=$('m'+i);if(el.validity.badInput||(el.value!==''&&(+el.value<0||+el.value>100)))return err('Nilai harus 0 sampai 100');if(el.value!=='')o.nilai.push({mapel:M[i],nilai:+el.value})}
+   return o}});
+ if(v)try{await simpan([v]);toast('Data disimpan')}catch(e){gagal(e)}
+}
+async function hapus(id){
+ if(!(await Swal.fire({title:'Hapus siswa ini?',text:id,icon:'warning',showCancelButton:true,confirmButtonText:'Hapus',cancelButtonText:'Batal'})).isConfirmed)return;
+ try{if(db)cek(await db.from('siswa').delete().eq('nisn',id));S=S.filter(s=>s.nisn!==id);if(!db)ls.set(K.data,S);render();toast('Data dihapus')}catch(e){gagal(e)}
+}
+function ekspor(template){
+ const M=[...new Set([...daftarMapel(),...(template?[]:S.flatMap(s=>s.nilai.map(n=>n.mapel)))])];
+ const data=template?[{nisn:'0012345678',nama:'Contoh Siswa',kelas:'IX-A',status:'LULUS',tgl_lahir:'2011-05-20',nilai:[]}]:S;
+ const baris=data.map(s=>[s.nisn,s.nama,s.kelas,s.status,s.tgl_lahir??'',...M.map(m=>s.nilai.find(n=>n.mapel===m)?.nilai??''),...(template?[]:[rata(s)])]);
+ const wb=XLSX.utils.book_new();
+ XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['NISN','Nama','Kelas','Status','Tanggal Lahir',...M,...(template?[]:['Rata-rata'])],...baris]),'Data');
+ XLSX.writeFile(wb,template?'template-siswa.xlsx':'rekap-kelulusan.xlsx');
+}
+function isoTgl(v){
+ let y,m,d,x;
+ if(typeof v==='number'){const c=XLSX.SSF.parse_date_code(v);if(!c)return'';({y,m,d}=c)}
+ else if(x=String(v).trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/))[,y,m,d]=x;
+ else if(x=String(v).trim().match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/))[,d,m,y]=x;
+ else return'';
+ const s=`${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`,c=new Date(s);
+ return !isNaN(c)&&c.toISOString().startsWith(s)?s:'';
+}
+async function impor(input){
+ const f=input.files[0];if(!f)return;
+ try{
+  if(!/\.(xlsx|xls|csv)$/i.test(f.name))throw Error('Format harus .xlsx, .xls, atau .csv');
+  const wb=XLSX.read(await f.arrayBuffer(),{codepage:65001,raw:true});
+  const [h=[],...rows]=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:'',blankrows:false});
+  const H=h.map(x=>String(x).trim()),wajib=['NISN','Nama','Kelas','Status','Tanggal Lahir'];
+  if(wajib.some(w=>!H.includes(w))||!rows.length)throw Error('Kolom wajib: '+wajib.join(', ')+', dan minimal 1 baris data');
+  const ada=new Set();
+  const list=rows.map((r,i)=>{
+   const g=k=>String(r[H.indexOf(k)]??'').trim(),salah=t=>{throw Error(`Baris ${i+2}: ${t}`)};
+   let nisn=g('NISN');if(typeof r[H.indexOf('NISN')]==='number'||(/\.csv$/i.test(f.name)&&/^\d+$/.test(nisn)))nisn=nisn.padStart(10,'0');
+   const o={nisn,nama:g('Nama'),kelas:g('Kelas'),status:g('Status').toUpperCase(),tgl_lahir:isoTgl(r[H.indexOf('Tanggal Lahir')]),nilai:[]};
+   if(!/^\d{10}$/.test(nisn))salah('NISN harus 10 digit');if(ada.has(nisn))salah('NISN ganda');ada.add(nisn);
+   if(!o.tgl_lahir)salah('Tanggal lahir tidak valid (pakai HH/BB/TTTT)');
+   if(!o.nama||!o.kelas||!STATUS.includes(o.status))salah('Nama, Kelas, atau Status tidak valid');
+   H.forEach((m,j)=>{if(!m||wajib.includes(m)||m==='Rata-rata'||r[j]==='')return;const n=Number(r[j]);if(!(n>=0&&n<=100))salah(m+' harus 0 sampai 100');o.nilai.push({mapel:m,nilai:n})});
+   return o});
+  if(!(await Swal.fire({title:`Import ${list.length} siswa?`,text:'NISN yang sama akan ditimpa.',showCancelButton:true,confirmButtonText:'Import',cancelButtonText:'Batal'})).isConfirmed)return;
+  tunggu();await simpan(list);Swal.close();toast('Import selesai');
+ }catch(e){gagal(e)}finally{input.value=''}
+}
+const FIELD={sekolah:'Nama sekolah',alamat:'Alamat (kop surat)',tahun:'Tahun pelajaran',kepala:'Kepala sekolah',nip:'NIP',logo:'URL logo',tempat:'Tempat terbit',rilis:'Waktu buka (WIB)',pesan:'Pesan kepala sekolah',mapel:'Daftar mapel (pisahkan koma)',url:'Supabase URL (browser ini)',key:'Supabase anon key (browser ini)'};
+function formSet(){
+ const wib=new Date(new Date(set.rilis).getTime()+7*36e5).toISOString().slice(0,16);
+ $('tset').innerHTML=Object.entries(FIELD).map(([k,l])=>`<label class="text-sm">${l}<input name="${k}" class="inp" type="${k==='rilis'?'datetime-local':'text'}" value="${esc(k==='rilis'?wib:k in cfg?cfg[k]:set[k])}"></label>`).join('')+'<button class="btn md:col-span-2">Simpan pengaturan</button>';
+}
+$('tset').onsubmit=async e=>{
+ e.preventDefault();const {url,key,...d}=Object.fromEntries(new FormData(e.target));
+ if(!d.rilis)return gagal('Waktu buka wajib diisi');d.rilis+=':00+07:00';
+ try{
+  if(url!==cfg.url||key!==cfg.key){ls.set(K.cfg,{url:url.trim(),key:key.trim()});await Swal.fire('Koneksi disimpan','Halaman dimuat ulang. Simpan pengaturan lain setelah login.','info');return location.reload()}
+  if(db)cek(await db.from('pengaturan').upsert({id:1,data:d}));
+  set=d;ls.set(K.set,set);kop();toast('Pengaturan disimpan');
+ }catch(e){gagal(e)}
+};
+
+// 8. INISIALISASI
+document.addEventListener('DOMContentLoaded',async()=>{
+ kop();detak();setInterval(detak,1000);
+ if(!db)return;
+ try{const r=cek(await db.from('pengaturan').select('data').eq('id',1).maybeSingle());if(r){set={...set,...r.data};ls.set(K.set,set);kop();detak()}
+  const {data}=await db.auth.getSession();if(data.session&&cek(await db.rpc('is_admin')))await masuk()}
+ catch(e){console.error(e);$('mode').textContent='Server belum terhubung. Data tersimpan dipakai bila ada.'}
+});
+</script>
+</body>
+</html>
